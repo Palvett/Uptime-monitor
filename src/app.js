@@ -8,6 +8,7 @@ import { ENV } from '#src/config/env.js';
 import { morganMiddleware } from '#src/middlewares/logger.js';
 import { AppError, errorHandler } from '#src/middlewares/error-handler.js';
 import healthcheckRoutes from '#src/modules/healthcheck/healthcheck.route.js';
+import monitorsRoutes from '#src/modules/monitors/monitors.route.js';
 
 export const createApp = () => {
   const app = express();
@@ -29,6 +30,7 @@ export const createApp = () => {
   app.use(morganMiddleware);
 
   app.use(healthcheckRoutes);
+  app.use(monitorsRoutes);
 
   app.use((_req, _res, next) => {
     next(new AppError('Route not found', 404));
