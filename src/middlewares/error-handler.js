@@ -18,6 +18,9 @@ export const errorHandler = (err, _req, res, _next) => {
   if (err instanceof AppError) {
     statusCode = err.statusCode;
     message = err.message;
+  } else if (err.type === 'entity.parse.failed') {
+    statusCode = 400;
+    message = 'Invalid JSON in request body';
   } else {
     logger.error(`Unexpected Error: ${err.message}`);
     logger.error(err.stack);
