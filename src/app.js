@@ -10,6 +10,8 @@ import { AppError, errorHandler } from '#src/middlewares/error-handler.js';
 import healthcheckRoutes from '#src/modules/healthcheck/healthcheck.route.js';
 import monitorsRoutes from '#src/modules/monitors/monitors.route.js';
 import checksRoutes from '#src/modules/checks/checks.route.js';
+import incidentsRoutes from '#src/modules/incidents/incidents.route.js';
+import statusRoutes from '#src/modules/status/status.route.js';
 
 export const createApp = () => {
   const app = express();
@@ -33,6 +35,8 @@ export const createApp = () => {
   app.use(healthcheckRoutes);
   app.use(monitorsRoutes);
   app.use(checksRoutes);
+  app.use(incidentsRoutes);
+  app.use(statusRoutes);
 
   app.use((_req, _res, next) => {
     next(new AppError('Route not found', 404));
