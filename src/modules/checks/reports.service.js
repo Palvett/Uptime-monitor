@@ -28,12 +28,12 @@ export const reportsService = {
     const { rows } = await pool.query(
       `SELECT id, monitor_id, checked_at, ok, status_code, latency_ms, error
                 FROM checks
-                WERE monitor_id = $1 AND id < $2
+                WHERE monitor_id = $1 AND id < $2
                 ORDER BY id DESC
                 LIMIT $3`,
-      [monitorId, after ?? MAX_INT, (limit = 1)], // this one extral row tells us if another page exist
+      [monitorId, after ?? MAX_INT, limit + 1], // this one extral row tells us if another page exist
     );
-    const hasMore = rows.lenght > limit;
+    const hasMore = rows.length > limit;
     const data = hasMore ? rows.slice(0, limit) : rows;
     return { data, next_cursor: hasMore ? data[data.length - 1].id : null };
   },
@@ -67,16 +67,16 @@ export const reportsService = {
   async uptime(monitorId, windowSeconds) {
     const { rows } = await pool.query(
       `SELECT
-                    COUNT(*)::int
-                    (COUNT(*) FILTER (WHERE ok))::int
-                    ROUND(100.0 * COUNT(*) FILTER (WHERE OK) / NULLIF(COUNT(*), 0), 2)::float
-                                                                             AS uptime_percent,
-                    ROUND(AVG(latency_ms) FILTER (WHERE ok))::int            AS avg_latency_ms,
-                    ROUND((PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms)
-                           FILTER (WHERE ok))::numeric)::int                 AS p95_latency_ms
-                FROM checks
-                WHERE monitor_id = $1
-                    AND checked_at >= now() - make_interval(secs => $2)`,
+         COUNT(*)::int                                            AS total_checks,
+         (COUNT(*) FILTER (WHERE ok))::int                        AS successful_checks,
+         ROUND(100.0 * COUNT(*) FILTER (WHERE ok) / NULLIF(COUNT(*), 0), 2)::float
+                                                                  AS uptime_percent,
+         ROUND(AVG(latency_ms) FILTER (WHERE ok))::int            AS avg_latency_ms,
+         ROUND((PERCENTILE_CONT(0.95) WITHIN GROUP (ORDER BY latency_ms)
+                FILTER (WHERE ok))::numeric)::int                 AS p95_latency_ms
+       FROM checks
+       WHERE monitor_id = $1
+         AND checked_at >= now() - make_interval(secs => $2)`,
       [monitorId, windowSeconds],
     );
     return { monitor_id: monitorId, window_seconds: windowSeconds, ...rows[0] };
