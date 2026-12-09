@@ -70,6 +70,7 @@ export const createScheduler = ({ tickMs = ENV.SCHEDULER_TICK_MS } = {}) => {
 
   return {
     tick, // exposed so tests can run one tick without waiting on timers
+    idle: () => Promise.allSettled([...pending]),
     start() {
       if (!stopped) return;
       stopped = false;
