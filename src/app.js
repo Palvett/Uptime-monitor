@@ -41,6 +41,9 @@ export const createApp = () => {
   app.use(incidentsRoutes);
   app.use(statusRoutes);
 
+  // Send people who open the bare URL to the API docs.
+  app.get('/', (_req, res) => res.redirect('/docs'));
+
   app.use((_req, _res, next) => {
     next(new AppError('Route not found', 404));
   });
