@@ -1,0 +1,542 @@
+openapi: 3.0.3
+info:
+  title: Uptime Monitor API
+  version: 1.0.0
+  description: >
+    Registers URLs to monitor, polls them on a schedule with fetch and a timeout,
+    records every check as time-series data, opens and resolves incidents, and exposes
+    a public status document. A check records ok=false with status_code set when the
+    target replied with the wrong status, and status_code null when there was no reply
+    at all (timeout or network failure). The scheduler runs inside this process.
+servers:
+  - url: /
+tags:
+  - name: Monitors
+  - name: Checks
+  - name: Incidents
+  - name: Status
+  - name: Health
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness and database check
+      responses:
+        '200':
+          description: Server and database are up
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: The database is unreachable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+
+  /monitors:
+    post:
+      tags: [Monitors]
+      summary: Register a monitor
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonitorInput'
+      responses:
+        '201':
+          description: Created
+          headers:
+            Location:
+              schema:
+                type: string
+              description: URL of the new monitor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monitor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          description: A monitor for this URL already exists
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    get:
+      tags: [Monitors]
+      summary: List monitors (keyset paginated, ordered by id)
+      parameters:
+        - name: after
+          in: query
+          description: Cursor. Pass the next_cursor of the previous page.
+          schema:
+            type: integer
+            minimum: 0
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: A page of monitors
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Monitor'
+                  next_cursor:
+                    type: integer
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /monitors/{id}:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      tags: [Monitors]
+      summary: Get one monitor
+      responses:
+        '200':
+          description: The monitor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Monitor'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags: [Monitors]
+      summary: Change a monitor (toggle active, change interval, rename)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MonitorPatch'
+      responses:
+        '204':
+          description: Updated
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Monitors]
+      summary: Delete a monitor and its checks and incidents
+      responses:
+        '204':
+          description: Deleted
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /monitors/{id}/checks:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      tags: [Checks]
+      summary: Check history, newest first (keyset paginated)
+      parameters:
+        - name: after
+          in: query
+          description: Cursor. Pass the next_cursor of the previous page.
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: A page of checks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Check'
+                  next_cursor:
+                    type: integer
+                    nullable: true
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /monitors/{id}/checks.csv:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      tags: [Checks]
+      summary: Stream the whole check history as CSV
+      responses:
+        '200':
+          description: CSV with header id,checked_at,ok,status_code,latency_ms,error
+          content:
+            text/csv:
+              schema:
+                type: string
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /monitors/{id}/uptime:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      tags: [Checks]
+      summary: Uptime percentage and latency over a window
+      description: Latency figures count successful checks only.
+      parameters:
+        - name: window
+          in: query
+          description: Look-back window such as 1h, 24h or 7d
+          schema:
+            type: string
+            pattern: '^[1-9][0-9]{0,2}[hd]$'
+            default: 24h
+      responses:
+        '200':
+          description: Aggregates over the window
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UptimeReport'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /incidents:
+    get:
+      tags: [Incidents]
+      summary: Incident history, newest first (keyset paginated)
+      parameters:
+        - name: after
+          in: query
+          description: Cursor. Pass the next_cursor of the previous page.
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, resolved]
+      responses:
+        '200':
+          $ref: '#/components/responses/IncidentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /monitors/{id}/incidents:
+    parameters:
+      - $ref: '#/components/parameters/MonitorId'
+    get:
+      tags: [Incidents]
+      summary: Incident history of one monitor (keyset paginated)
+      parameters:
+        - name: after
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [open, resolved]
+      responses:
+        '200':
+          $ref: '#/components/responses/IncidentPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /status:
+    get:
+      tags: [Status]
+      summary: Public status of every active monitor plus open incidents
+      responses:
+        '200':
+          description: One composed document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Status'
+
+components:
+  parameters:
+    MonitorId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 2147483647
+
+  responses:
+    BadRequest:
+      description: Validation failed or the JSON body is malformed
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: No such monitor
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    IncidentPage:
+      description: A page of incidents
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Incident'
+              next_cursor:
+                type: integer
+                nullable: true
+
+  schemas:
+    Error:
+      type: object
+      properties:
+        statusCode:
+          type: integer
+        message:
+          type: string
+        stack:
+          type: string
+          description: Only present when NODE_ENV=development
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [success, error]
+        message:
+          type: string
+        database:
+          type: string
+          enum: [up, down]
+        timestamp:
+          type: string
+          format: date-time
+        uptime:
+          type: number
+    Monitor:
+      type: object
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        url:
+          type: string
+        interval_seconds:
+          type: integer
+        expected_status:
+          type: integer
+        is_active:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    MonitorInput:
+      type: object
+      additionalProperties: false
+      required: [name, url]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        url:
+          type: string
+          format: uri
+          description: Must be an http or https URL
+        interval_seconds:
+          type: integer
+          minimum: 10
+          maximum: 3600
+          default: 60
+        expected_status:
+          type: integer
+          minimum: 100
+          maximum: 599
+          default: 200
+    MonitorPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        interval_seconds:
+          type: integer
+          minimum: 10
+          maximum: 3600
+        expected_status:
+          type: integer
+          minimum: 100
+          maximum: 599
+        is_active:
+          type: boolean
+    Check:
+      type: object
+      properties:
+        id:
+          type: integer
+        monitor_id:
+          type: integer
+        checked_at:
+          type: string
+          format: date-time
+        ok:
+          type: boolean
+        status_code:
+          type: integer
+          nullable: true
+          description: Null when the target never replied (timeout or network error)
+        latency_ms:
+          type: integer
+          nullable: true
+        error:
+          type: string
+          nullable: true
+    Incident:
+      type: object
+      properties:
+        id:
+          type: integer
+        monitor_id:
+          type: integer
+        started_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Null while the incident is ongoing
+        cause:
+          type: string
+          nullable: true
+    UptimeReport:
+      type: object
+      properties:
+        monitor_id:
+          type: integer
+        window_seconds:
+          type: integer
+        total_checks:
+          type: integer
+        successful_checks:
+          type: integer
+        uptime_percent:
+          type: number
+          nullable: true
+          description: Null when the window holds no checks
+        avg_latency_ms:
+          type: integer
+          nullable: true
+        p95_latency_ms:
+          type: integer
+          nullable: true
+    Status:
+      type: object
+      properties:
+        generated_at:
+          type: string
+          format: date-time
+        overall:
+          type: string
+          enum: [operational, degraded, unknown]
+        monitors:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+              url:
+                type: string
+              status:
+                type: string
+                enum: [up, down, unknown]
+              last_checked_at:
+                type: string
+                format: date-time
+                nullable: true
+              status_code:
+                type: integer
+                nullable: true
+              latency_ms:
+                type: integer
+                nullable: true
+        open_incidents:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              monitor_id:
+                type: integer
+              monitor_name:
+                type: string
+              started_at:
+                type: string
+                format: date-time
+              cause:
+                type: string
+                nullable: true

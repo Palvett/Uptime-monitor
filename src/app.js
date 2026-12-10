@@ -12,9 +12,12 @@ import monitorsRoutes from '#src/modules/monitors/monitors.route.js';
 import checksRoutes from '#src/modules/checks/checks.route.js';
 import incidentsRoutes from '#src/modules/incidents/incidents.route.js';
 import statusRoutes from '#src/modules/status/status.route.js';
+import docsRoutes from '#src/docs.js';
 
 export const createApp = () => {
   const app = express();
+
+  app.use(docsRoutes);
 
   app.use(helmet());
   app.use(hpp());
