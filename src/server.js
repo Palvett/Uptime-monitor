@@ -1,19 +1,29 @@
 import { createApp } from './app.js';
 import { ENV } from './config/env.js';
+import { pool } from './config/db.js';
 import { logger } from './middlewares/logger.js';
+import { createScheduler } from './modules/checks/scheduler.js';
 
 const startServer = () => {
   const app = createApp();
+  const scheduler = createScheduler();
 
   const server = app.listen(ENV.PORT, () => {
     logger.info(`Server started on port ${ENV.PORT}`);
     logger.info(`Environment: ${ENV.NODE_ENV}`);
+    scheduler.start();
   });
 
   // Graceful shutdown
+  let shuttingDown = false;
   const gracefulShutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     logger.info(`${signal} received. Starting graceful shutdown...`);
-    server.close(() => {
+
+    server.close(async () => {
+      await scheduler.stop();
+      await pool.end();
       logger.info('Server closed');
       process.exit(0);
     });
@@ -22,7 +32,7 @@ const startServer = () => {
     setTimeout(() => {
       logger.error('Forcing shutdown');
       process.exit(1);
-    }, 10000);
+    }, 10000).unref();
   };
 
   process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
@@ -30,8 +40,8 @@ const startServer = () => {
 
   // Handle unhandled promise rejections
   process.on('unhandledRejection', (reason) => {
-    logger.error(`Unhandled Rejection: ${reason.message}`);
-    logger.error(reason.stack);
+    logger.error(`Unhandled Rejection: ${reason?.message ?? reason}`);
+    logger.error(reason?.stack);
     gracefulShutdown('unhandledRejection');
   });
 
